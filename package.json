@@ -1,5 +1,5 @@
 {
-  "name": "@dendisantoso/react-native-zebra-rfid-barcode",
+  "name": "@dendi.santoso/react-native-zebra-rfid-barcode",
   "version": "1.0.0",
   "description": "Zero-config, license-safe React Native module for Zebra RFID readers and barcode scanners with fixed TagData buffer handling and automatic Local Maven SDK resolution.",
   "main": "lib/commonjs/index",

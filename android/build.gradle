@@ -115,7 +115,7 @@ def resolveZebraMavenVersion = {
 
   if (sourceAar == null || !sourceAar.exists()) {
     throw new GradleException(
-      "[@dendisantoso/react-native-zebra-rfid-barcode] Zebra RFID SDK (API3_LIB-*.aar) was not found.\n" +
+      "[@dendi.santoso/react-native-zebra-rfid-barcode] Zebra RFID SDK (API3_LIB-*.aar) was not found.\n" +
       "For Zebra EULA compliance, the proprietary .aar is not bundled in the public npm package.\n" +
       "Provide your official API3_LIB-*.aar using ANY of these zero-config options (no Gradle edits needed):\n" +
       "  1. Copy API3_LIB-*.aar into: ${new File(rootProject.projectDir, 'app/libs').absolutePath}\n" +

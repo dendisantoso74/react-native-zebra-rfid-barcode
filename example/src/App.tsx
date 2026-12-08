@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import debounce from 'lodash/debounce';
 import {
   FlatList,
@@ -14,15 +14,33 @@ import {
   getAllDevices,
   type ZebraResultPayload,
   type ZebraRfidResultPayload,
-} from 'react-native-zebra-rfid-barcode';
+} from '@dendi.santoso/react-native-zebra-rfid-barcode';
+
+const Separator = () => <View style={styles.separator} />;
 
 export default function App() {
   const [listDevices, setListDevices] = useState<string[]>([]);
   const [listBarcodes, setListBarcodes] = useState<string[]>([]);
   const [listRfid, setListRfid] = useState<string[]>([]);
 
+  const handleRfidEvent = useMemo(
+    () =>
+      debounce((newData: string[]) => {
+        setListRfid((pre) => [...pre, ...newData]);
+      }, 200),
+    []
+  );
+
+  const handleBarcodeEvent = useMemo(
+    () =>
+      debounce((newData: string) => {
+        setListBarcodes((pre) => [...pre, newData]);
+      }, 200),
+    []
+  );
+
   useEffect(() => {
-    getListRfidDevices();
+    getAllDevices().then(setListDevices);
 
     const barcodeEvent = ZebraEventEmitter.addListener(
       ZebraEvent.ON_BARCODE,
@@ -49,41 +67,20 @@ export default function App() {
       barcodeEvent.remove();
       rfidEvent.remove();
       deviceConnectEvent.remove();
+      handleBarcodeEvent.cancel();
+      handleRfidEvent.cancel();
     };
-  }, []);
-
-  const handleRfidEvent = useCallback(
-    debounce((newData: string[]) => {
-      setListRfid((pre) => [...pre, ...newData]);
-    }, 200),
-    []
-  );
-
-  const handleBarcodeEvent = useCallback(
-    debounce((newData: string) => {
-      setListBarcodes((pre) => [...pre, newData]);
-    }, 200),
-    []
-  );
-
-  const getListRfidDevices = async () => {
-    const listDevices = await getAllDevices();
-    setListDevices(listDevices);
-  };
+  }, [handleBarcodeEvent, handleRfidEvent]);
 
   return (
     <View style={styles.container}>
-      <View
-        style={{
-          maxHeight: 200,
-        }}
-      >
+      <View style={styles.devices}>
         <Text style={[styles.text, styles.title]}>
           Devices: {listDevices.length}
         </Text>
         <FlatList
-          style={{ backgroundColor: '#FEF3C7' }}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          style={styles.devicesList}
+          ItemSeparatorComponent={Separator}
           data={listDevices}
           renderItem={({ item }) => (
             <TouchableOpacity
@@ -101,8 +98,8 @@ export default function App() {
           Barcodes: {listBarcodes.length}
         </Text>
         <FlatList
-          style={{ backgroundColor: '#DCFCE7' }}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          style={styles.barcodesList}
+          ItemSeparatorComponent={Separator}
           data={listBarcodes}
           renderItem={({ item }) => (
             <View style={styles.item}>
@@ -117,8 +114,8 @@ export default function App() {
           RFIDs: {listRfid.length}
         </Text>
         <FlatList
-          style={{ backgroundColor: '#E0F2FE', marginBottom: 10 }}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          style={styles.rfidList}
+          ItemSeparatorComponent={Separator}
           data={listRfid}
           renderItem={({ item }) => (
             <View style={styles.item}>
@@ -136,6 +133,19 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 16,
     backgroundColor: 'white',
+  },
+  devices: {
+    maxHeight: 200,
+  },
+  devicesList: {
+    backgroundColor: '#FEF3C7',
+  },
+  barcodesList: {
+    backgroundColor: '#DCFCE7',
+  },
+  rfidList: {
+    backgroundColor: '#E0F2FE',
+    marginBottom: 10,
   },
   partial: {
     flex: 1,

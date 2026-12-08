@@ -1,4 +1,4 @@
-# @dendisantoso/react-native-zebra-rfid-barcode
+# @dendi.santoso/react-native-zebra-rfid-barcode
 
 Zero-config React Native module for **Zebra RFID readers** (RFD40, RFD90, RFD8500, MC3300R, etc.) and **Zebra barcode scanners** on Android.
 
@@ -15,9 +15,9 @@ Zero-config React Native module for **Zebra RFID readers** (RFD40, RFD90, RFD850
 ## 1. Installation
 
 ```sh
-npm install @dendisantoso/react-native-zebra-rfid-barcode
+npm install @dendi.santoso/react-native-zebra-rfid-barcode
 # or
-yarn add @dendisantoso/react-native-zebra-rfid-barcode
+yarn add @dendi.santoso/react-native-zebra-rfid-barcode
 ```
 
 ---
@@ -120,7 +120,7 @@ import {
   purgeTags,
   type ZebraResultPayload,
   type ZebraRfidResultPayload,
-} from '@dendisantoso/react-native-zebra-rfid-barcode';
+} from '@dendi.santoso/react-native-zebra-rfid-barcode';
 
 export default function ScannerScreen() {
   const [devices, setDevices] = useState<string[]>([]);
@@ -220,12 +220,12 @@ This package is **100% API-compatible** with `react-native-zebra-rfid-barcode`:
 1. Remove the old package (and any `patches/react-native-zebra-rfid-barcode+*.patch` file if you used `patch-package`):
    ```sh
    npm uninstall react-native-zebra-rfid-barcode
-   npm install @dendisantoso/react-native-zebra-rfid-barcode
+   npm install @dendi.santoso/react-native-zebra-rfid-barcode
    ```
 2. Update your imports:
    ```diff
    - import { ZebraEvent, ZebraEventEmitter, connectToDevice, getAllDevices } from 'react-native-zebra-rfid-barcode';
-   + import { ZebraEvent, ZebraEventEmitter, connectToDevice, getAllDevices } from '@dendisantoso/react-native-zebra-rfid-barcode';
+   + import { ZebraEvent, ZebraEventEmitter, connectToDevice, getAllDevices } from '@dendi.santoso/react-native-zebra-rfid-barcode';
    ```
 3. Rebuild your Android app (`npm run android`).
 
