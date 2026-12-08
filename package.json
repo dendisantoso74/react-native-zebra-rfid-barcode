@@ -1,65 +1,83 @@
 {
-  "name": "react-native-zebra-rfid-barcode",
-  "version": "0.1.4",
-  "description": "This React Native module enables seamless integration with Zebra RFID readers and barcode scanners.",
+  "name": "@dendisantoso/react-native-zebra-rfid-barcode",
+  "version": "1.0.0",
+  "description": "Zero-config, license-safe React Native module for Zebra RFID readers and barcode scanners with fixed TagData buffer handling and automatic Local Maven SDK resolution.",
   "main": "lib/commonjs/index",
   "module": "lib/module/index",
   "types": "lib/typescript/src/index.d.ts",
   "react-native": "src/index",
   "source": "src/index",
+  "bin": {
+    "zebra-rfid-setup": "scripts/setup-zebra-sdk.js"
+  },
   "files": [
     "src",
     "lib",
+    "scripts",
     "android",
     "ios",
     "cpp",
     "*.podspec",
     "!ios/build",
     "!android/build",
+    "!android/.gradle",
+    "!android/.settings",
+    "!android/.classpath",
+    "!android/.project",
     "!android/gradle",
     "!android/gradlew",
     "!android/gradlew.bat",
     "!android/local.properties",
+    "!android/libs/**/*.aar",
+    "!android/maven-repo",
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
     "!**/.*"
   ],
   "scripts": {
+    "postinstall": "node scripts/setup-zebra-sdk.js --postinstall",
+    "setup:sdk": "node scripts/setup-zebra-sdk.js",
     "example": "yarn workspace react-native-zebra-rfid-barcode-example",
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"**/*.{js,ts,tsx}\"",
-    "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
+    "clean": "del-cli android/build android/maven-repo example/android/build example/android/app/build example/ios/build lib",
     "prepare": "bob build",
     "release": "release-it"
   },
   "keywords": [
     "react-native",
-    "ios",
     "android",
-    "RFID",
+    "ios",
+    "rfid",
     "barcode",
     "scanner",
-    "Zebra",
+    "zebra",
+    "rfd40",
+    "rfd90",
+    "rfd8500",
+    "mc3300",
     "react-native-zebra",
     "react-native-rfid",
-    "react-native-barcode",
-    "RFID reader",
-    "barcode scanner",
-    "native module"
+    "zebra-rfid"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/huukhuong/react-native-zebra-rfid-barcode.git"
+    "url": "git+https://github.com/dendisantoso/react-native-zebra-rfid-barcode.git"
   },
-  "author": "huukhuong <huukhuong.it@gmail.com> (https://github.com/huukhuong)",
+  "author": "Dendi Santoso (https://github.com/dendisantoso)",
+  "contributors": [
+    "efernandes-tech",
+    "huukhuong <huukhuong.it@gmail.com> (https://github.com/huukhuong)"
+  ],
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/huukhuong/react-native-zebra-rfid-barcode/issues"
+    "url": "https://github.com/dendisantoso/react-native-zebra-rfid-barcode/issues"
   },
-  "homepage": "https://github.com/huukhuong/react-native-zebra-rfid-barcode#readme",
+  "homepage": "https://github.com/dendisantoso/react-native-zebra-rfid-barcode#readme",
   "publishConfig": {
+    "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
@@ -93,7 +111,6 @@
   "workspaces": [
     "example"
   ],
-  "packageManager": "yarn@3.6.1",
   "jest": {
     "preset": "react-native",
     "modulePathIgnorePatterns": [
@@ -144,7 +161,8 @@
   },
   "eslintIgnore": [
     "node_modules/",
-    "lib/"
+    "lib/",
+    "scripts/"
   ],
   "prettier": {
     "quoteProps": "consistent",

@@ -1,328 +1,250 @@
-# react-native-zebra-rfid-barcode
+# @dendisantoso/react-native-zebra-rfid-barcode
 
-This React Native module enables seamless integration with Zebra RFID readers and barcode scanners.
+Zero-config React Native module for **Zebra RFID readers** (RFD40, RFD90, RFD8500, MC3300R, etc.) and **Zebra barcode scanners** on Android.
 
-## Demo
+## Features
 
-https://github.com/huukhuong/react-native-zebra-rfid-barcode/assets/78204178/a54c4616-76ce-48da-86cb-6ceaab1beeef
+- **Zero Gradle Configuration:** Automatically links your Zebra `API3_LIB-*.aar` SDK via a local Maven resolver—no manual edits to `android/build.gradle`, `android/app/build.gradle`, or `node_modules`.
+- **Accurate Single & Batch RFID Reads:** Properly bounds Zebra's reusable `TagData` buffer (`readTags.getLength()`) so stale tags from previous scans are never re-emitted.
+- **Hardware Tag Queue Control:** Automatically purges unread tags before starting a new trigger scan and exposes `purgeTags()` for screen transitions.
+- **Full Reader Lifecycle Management:** Discover newly paired devices dynamically with `getAllDevices()`, check connection state with `isReaderConnected()`, and disconnect cleanly with `disconnectDevice()`.
+- **Modern React Native & Gradle Support:** Works out of the box with Android Gradle Plugin 7+ / 8+ and React Native 0.71+.
 
-## Installation
+---
+
+## 1. Installation
 
 ```sh
-npm install react-native-zebra-rfid-barcode
-yarn add react-native-zebra-rfid-barcode
+npm install @dendisantoso/react-native-zebra-rfid-barcode
+# or
+yarn add @dendisantoso/react-native-zebra-rfid-barcode
 ```
 
-## Bluetooth Permissions (Android >= 13)
-In AndroidManifest.xml
+---
+
+## 2. Zebra RFID SDK Setup (Zero Gradle Edits)
+
+Due to Zebra Technologies' SDK license terms, Zebra's proprietary **`API3_LIB-*.aar`** binary is not bundled inside this npm package. Download the official **Zebra RFID SDK for Android** (`API3_LIB-release-*.aar`) from the [Zebra Support & Developer Portal](https://www.zebra.com/us/en/support-downloads/software/developer-tools/rfid-sdk-for-android.html), then provide it using **any one** of the options below.
+
+You do **not** need to edit `android/build.gradle` or `android/app/build.gradle`.
+
+### Option A: Drop Into Your Project Folder (Simplest)
+
+Copy `API3_LIB-release-*.aar` into your React Native project's `android/app/libs/` (or `android/libs/`) directory:
+
+```text
+your-react-native-app/
+└── android/
+    └── app/
+        └── libs/
+            └── API3_LIB-release-2.0.2.114.aar
+```
+
+Build your app as usual (`npm run android`)—the module automatically detects the `.aar` and links it at build time.
+
+### Option B: One-Time Global Machine Cache
+
+If you work on multiple React Native projects with Zebra hardware, cache the `.aar` once on your development machine so every project resolves it automatically without copying files:
+
+```sh
+npx zebra-rfid-setup /path/to/API3_LIB-release-2.0.2.114.aar --save-global
+```
+
+### Option C: Environment Variable (CI/CD & Teams)
+
+Point `ZEBRA_RFID_AAR_PATH` (local file/folder) or `ZEBRA_RFID_AAR_URL` (your team's private artifact URL) in your environment, `.env`, `gradle.properties`, or `android/local.properties`:
+
+```ini
+# Local path
+ZEBRA_RFID_AAR_PATH=/opt/zebra-sdk/API3_LIB-release-2.0.2.114.aar
+
+# Or private HTTP(S) artifact URL (downloaded automatically during npm install)
+ZEBRA_RFID_AAR_URL=https://artifacts.internal.company.com/zebra/API3_LIB-release-2.0.2.114.aar
+```
+
+---
+
+## 3. Android Permissions
+
+1. Add Bluetooth permissions to `android/app/src/main/AndroidManifest.xml`:
+
 ```xml
+<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-<uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 ```
-In MainActivity
-```kotlin
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
-import androidx.annotation.RequiresApi
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
-override fun onCreate(savedInstanceState: Bundle?) {
-  super.onCreate(savedInstanceState)
+2. On **Android 12+ (API 31+)**, request runtime Bluetooth permissions before calling `getAllDevices()` or `connectToDevice()`:
 
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-    requestBluetoothPermissions();
-  }
-}
+```ts
+import { PermissionsAndroid, Platform } from 'react-native';
 
-@RequiresApi(Build.VERSION_CODES.S)
-private fun requestBluetoothPermissions() {
-  val permissions = arrayOf(
-    Manifest.permission.BLUETOOTH_CONNECT,
-    Manifest.permission.BLUETOOTH_SCAN,
-    Manifest.permission.BLUETOOTH_ADVERTISE
-  )
+export async function requestBluetoothPermissions(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
 
-  val permissionToRequest = permissions.filter {
-    ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+  if (Platform.Version >= 31) {
+    const result = await PermissionsAndroid.requestMultiple([
+      PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+      PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+    ]);
+    return (
+      result['android.permission.BLUETOOTH_SCAN'] === PermissionsAndroid.RESULTS.GRANTED &&
+      result['android.permission.BLUETOOTH_CONNECT'] === PermissionsAndroid.RESULTS.GRANTED
+    );
   }
 
-  if (permissionToRequest.isNotEmpty()) {
-    ActivityCompat.requestPermissions(
-      this,
-      permissionToRequest.toTypedArray(),
-      1
-    )
-  }
+  const granted = await PermissionsAndroid.request(
+    PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
+  );
+  return granted === PermissionsAndroid.RESULTS.GRANTED;
 }
 ```
 
-## Import
+---
 
-```js
-import {
-  ZebraEvent,
-  ZebraEventEmitter,
-  getAllDevices,
-  connectToDevice,
-  type ZebraResultPayload,
-  type ZebraRfidResultPayload,
-} from 'react-native-zebra-rfid-barcode';
+## 4. Usage
 
-// ...
-```
-
-## Get All RFID Devices
-
-```js
-const listDevices = await getAllDevices();
-// will return array of devices names like ["RFD+19189414", "RFD+018134912"]
-```
-
-## Connect to device
-
-```jsx
-useEffect(() => {
-  const deviceConnectEvent = ZebraEventEmitter.addListener(
-    ZebraEvent.ON_DEVICE_CONNECTED,
-    (e: ZebraResultPayload) => {
-      console.log(e.data); // "Connect successfully" || "Connect failed"
-    }
-  );
-
-  return () => {
-    deviceConnectEvent.remove();
-  };
-}, []);
-
-//...
-
-<TouchableOpacity onPress={() => connectToDevice(deviceName)}>
-  <Text>{deviceName}</Text>
-</TouchableOpacity>
-```
-
-## Barcode Scanner
-
-```js
-useEffect(() => {
-  const barcodeEvent = ZebraEventEmitter.addListener(
-    ZebraEvent.ON_BARCODE,
-    (e: ZebraResultPayload) => {
-      handleBarcodeEvent(e.data); // string
-    }
-  );
-
-  return () => {
-    barcodeEvent.remove();
-  };
-}, []);
-
-const handleBarcodeEvent = useCallback(
-  debounce((newData: string) => {
-    setListBarcodes((pre) => [...pre, newData]);
-  }, 200),
-  []
-);
-```
-
-## RFID Reader
-
-```js
-useEffect(() => {
-  const rfidEvent = ZebraEventEmitter.addListener(
-    ZebraEvent.ON_RFID,
-    (e: ZebraRfidResultPayload) => {
-      handleRfidEvent(e.data); // array of string tags
-    }
-  );
-
-  return () => {
-    rfidEvent.remove();
-  };
-}, []);
-
-const handleRfidEvent = useCallback(
-  debounce((newData: string[]) => {
-    setListRfid((pre) => [...pre, ...newData]);
-  }, 200),
-  []
-);
-```
-
-## Full code example
-
-```jsx
-import React, { useCallback, useEffect, useState } from 'react';
-import debounce from 'lodash/debounce';
-import {
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+```tsx
+import React, { useEffect, useState } from 'react';
+import { Button, FlatList, Text, TouchableOpacity, View } from 'react-native';
 import {
   ZebraEvent,
   ZebraEventEmitter,
   connectToDevice,
+  disconnectDevice,
   getAllDevices,
+  isReaderConnected,
+  purgeTags,
   type ZebraResultPayload,
   type ZebraRfidResultPayload,
-} from 'react-native-zebra-rfid-barcode';
+} from '@dendisantoso/react-native-zebra-rfid-barcode';
 
-export default function App() {
-  const [listDevices, setListDevices] = useState<string[]>([]);
-  const [listBarcodes, setListBarcodes] = useState<string[]>([]);
-  const [listRfid, setListRfid] = useState<string[]>([]);
+export default function ScannerScreen() {
+  const [devices, setDevices] = useState<string[]>([]);
+  const [rfids, setRfids] = useState<string[]>([]);
+  const [barcodes, setBarcodes] = useState<string[]>([]);
 
   useEffect(() => {
-    getListRfidDevices();
+    getAllDevices().then(setDevices);
 
-    const barcodeEvent = ZebraEventEmitter.addListener(
-      ZebraEvent.ON_BARCODE,
-      (e: ZebraResultPayload) => {
-        handleBarcodeEvent(e.data);
-      }
-    );
-
-    const rfidEvent = ZebraEventEmitter.addListener(
+    const rfidSub = ZebraEventEmitter.addListener(
       ZebraEvent.ON_RFID,
       (e: ZebraRfidResultPayload) => {
-        handleRfidEvent(e.data);
+        setRfids((prev) => Array.from(new Set([...prev, ...e.data])));
       }
     );
 
-    const deviceConnectEvent = ZebraEventEmitter.addListener(
+    const barcodeSub = ZebraEventEmitter.addListener(
+      ZebraEvent.ON_BARCODE,
+      (e: ZebraResultPayload) => {
+        setBarcodes((prev) => [...prev, e.data]);
+      }
+    );
+
+    const connectSub = ZebraEventEmitter.addListener(
       ZebraEvent.ON_DEVICE_CONNECTED,
       (e: ZebraResultPayload) => {
-        console.log(e.data); // "Connect successfully" || "Connect failed"
+        console.log('Connection status:', e.data);
       }
     );
 
     return () => {
-      barcodeEvent.remove();
-      rfidEvent.remove();
-      deviceConnectEvent.remove();
+      rfidSub.remove();
+      barcodeSub.remove();
+      connectSub.remove();
+      purgeTags();
     };
   }, []);
 
-  const handleRfidEvent = useCallback(
-    debounce((newData: string[]) => {
-      setListRfid((pre) => [...pre, ...newData]);
-    }, 200),
-    []
-  );
-
-  const handleBarcodeEvent = useCallback(
-    debounce((newData: string) => {
-      setListBarcodes((pre) => [...pre, newData]);
-    }, 200),
-    []
-  );
-
-  const getListRfidDevices = async () => {
-    const listDevices = await getAllDevices();
-    setListDevices(listDevices);
-  };
-
   return (
-    <View style={styles.container}>
-      <View
-        style={{
-          maxHeight: 200,
+    <View style={{ flex: 1, padding: 16 }}>
+      <FlatList
+        data={devices}
+        keyExtractor={(item) => item}
+        renderItem={({ item }) => (
+          <TouchableOpacity onPress={() => connectToDevice(item)}>
+            <Text>{item}</Text>
+          </TouchableOpacity>
+        )}
+      />
+
+      <Button
+        title="Clear / Purge Tags"
+        onPress={() => {
+          purgeTags();
+          setRfids([]);
         }}
-      >
-        <Text style={[styles.text, styles.title]}>
-          Devices: {listDevices.length}
-        </Text>
-        <FlatList
-          style={{ backgroundColor: '#FEF3C7' }}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
-          data={listDevices}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              onPress={() => connectToDevice(item)}
-              style={styles.item}
-            >
-              <Text style={styles.text}>{item}</Text>
-            </TouchableOpacity>
-          )}
-        />
-      </View>
+      />
 
-      <View style={styles.partial}>
-        <Text style={[styles.text, styles.title]}>
-          Barcodes: {listBarcodes.length}
-        </Text>
-        <FlatList
-          style={{ backgroundColor: '#DCFCE7' }}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
-          data={listBarcodes}
-          renderItem={({ item }) => (
-            <View style={styles.item}>
-              <Text style={styles.text}>{item}</Text>
-            </View>
-          )}
-        />
-      </View>
+      <Button
+        title="Disconnect Reader"
+        onPress={async () => {
+          if (await isReaderConnected()) {
+            await disconnectDevice();
+          }
+        }}
+      />
 
-      <View style={styles.partial}>
-        <Text style={[styles.text, styles.title]}>
-          RFIDs: {listRfid.length}
-        </Text>
-        <FlatList
-          style={{ backgroundColor: '#E0F2FE', marginBottom: 10 }}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
-          data={listRfid}
-          renderItem={({ item }) => (
-            <View style={styles.item}>
-              <Text style={styles.text}>{item}</Text>
-            </View>
-          )}
-        />
-      </View>
+      <Text>Scanned RFIDs: {rfids.join(', ')}</Text>
+      <Text>Scanned Barcodes: {barcodes.join(', ')}</Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingHorizontal: 16,
-    backgroundColor: 'white',
-  },
-  partial: {
-    flex: 1,
-  },
-  item: {
-    height: 50,
-    paddingHorizontal: 15,
-    justifyContent: 'center',
-  },
-  separator: {
-    height: 1,
-    backgroundColor: '#ccc',
-  },
-  text: {
-    color: '#333',
-  },
-  title: {
-    fontWeight: 'bold',
-    fontSize: 16,
-    marginVertical: 5,
-  },
-});
-
 ```
-
-## License
-
-MIT
 
 ---
 
-Made with [create-react-native-library](https://github.com/callstack/react-native-builder-bob)
+## 5. API Reference
+
+| Export | Signature | Description |
+| --- | --- | --- |
+| `getAllDevices` | `() => Promise<string[]>` | Refreshes and returns available paired Zebra scanner/RFID reader names. |
+| `connectToDevice` | `(deviceName: string) => void` | Connects to the specified Zebra reader/scanner asynchronously and emits `ZebraEvent.ON_DEVICE_CONNECTED`. |
+| `purgeTags` | `() => void` | Clears unread tags from the native Zebra RFID SDK queue. Useful when entering or leaving a scan screen. |
+| `disconnectDevice` | `() => Promise<boolean>` | Stops active inventory, removes listeners, and disconnects the RFID reader. |
+| `isReaderConnected` | `() => Promise<boolean>` | Resolves `true` if an RFID reader is currently connected. |
+| `ZebraEventEmitter` | `NativeEventEmitter` | React Native event emitter for Zebra reader events. |
+| `ZebraEvent.ON_DEVICE_CONNECTED` | `'onZebraConnected'` | Emits `{ data: 'Connect successfully' \| 'Connect failed' }`. |
+| `ZebraEvent.ON_RFID` | `'onZebraRFIDReaded'` | Emits `{ data: string[] }` containing freshly read tag IDs from the current trigger scan. |
+| `ZebraEvent.ON_BARCODE` | `'onZebraBarcodeScanned'` | Emits `{ data: string }` containing the scanned barcode string. |
+
+---
+
+## 6. Migrating from `react-native-zebra-rfid-barcode`
+
+This package is **100% API-compatible** with `react-native-zebra-rfid-barcode`:
+
+1. Remove the old package (and any `patches/react-native-zebra-rfid-barcode+*.patch` file if you used `patch-package`):
+   ```sh
+   npm uninstall react-native-zebra-rfid-barcode
+   npm install @dendisantoso/react-native-zebra-rfid-barcode
+   ```
+2. Update your imports:
+   ```diff
+   - import { ZebraEvent, ZebraEventEmitter, connectToDevice, getAllDevices } from 'react-native-zebra-rfid-barcode';
+   + import { ZebraEvent, ZebraEventEmitter, connectToDevice, getAllDevices } from '@dendisantoso/react-native-zebra-rfid-barcode';
+   ```
+3. Rebuild your Android app (`npm run android`).
+
+---
+
+## 7. Troubleshooting
+
+- **`Zebra RFID SDK (API3_LIB-*.aar) was not found` during Android build:**
+  Make sure `API3_LIB-release-*.aar` is placed inside `android/app/libs/`, or run `npx zebra-rfid-setup <path-to-aar> --save-global`.
+- **`getAllDevices()` returns an empty array `[]`:**
+  1. Pair the Zebra reader via Android System Bluetooth settings first.
+  2. Ensure runtime `BLUETOOTH_CONNECT` & `BLUETOOTH_SCAN` permissions are granted on Android 12+.
+  3. Verify the reader is powered on and not already connected to another host device (the blue Bluetooth LED blinks when discoverable and stays solid when connected).
+- **Multi-screen navigation tips:**
+  Attach `ZebraEventEmitter` listeners inside React Navigation's `useFocusEffect` rather than `useEffect`, cancel any debounced callbacks on blur, and call `purgeTags()` in the cleanup function so only the active screen processes scans.
+
+---
+
+## 8. License & Third-Party Notice
+
+- **Library Source Code:** Licensed under the [MIT License](./LICENSE). Based on original work by `efernandes-tech` and `huukhuong`.
+- **Zebra RFID Android SDK (`API3_LIB`):** Not included or redistributed in this package. Zebra Technologies' SDK binaries remain the property of Zebra Technologies Corporation and are subject to [Zebra's End User License Agreement (EULA)](https://www.zebra.com/eula). *Zebra* is a registered trademark of Zebra Technologies Corporation; this project is an independent community wrapper and is not affiliated with or endorsed by Zebra Technologies.

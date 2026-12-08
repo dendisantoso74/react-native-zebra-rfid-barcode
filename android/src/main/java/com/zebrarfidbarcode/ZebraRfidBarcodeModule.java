@@ -27,7 +27,7 @@ public class ZebraRfidBarcodeModule extends ReactContextBaseJavaModule implement
   public static final String NAME = "ZebraRfidBarcode";
   private RFIDReaderInterface rfidInterface;
   private BarcodeScannerInterface scannerInterface;
-  private List<DCSScannerInfo> availableScannerList;
+  private List<DCSScannerInfo> availableScannerList = new ArrayList<>();
   private final String ON_DEVICE_CONNECTED = "onZebraConnected";
   private final String ON_RFID = "onZebraRFIDReaded";
   private final String ON_BARCODE = "onZebraBarcodeScanned";
@@ -38,52 +38,92 @@ public class ZebraRfidBarcodeModule extends ReactContextBaseJavaModule implement
   }
 
   private void configureDevice() {
-    if (scannerInterface == null) {
-      scannerInterface = new BarcodeScannerInterface(this);
+    try {
+      if (scannerInterface == null) {
+        scannerInterface = new BarcodeScannerInterface(this);
+      }
+      availableScannerList = scannerInterface.getAvailableScanners(getReactApplicationContext());
+    } catch (Exception e) {
+      e.printStackTrace();
     }
-    availableScannerList = scannerInterface.getAvailableScanners(getReactApplicationContext());
   }
 
   private void configureScanner(int scannerID, String scannerName) {
     Thread thread = new Thread(() -> {
-      scannerInterface.connectToScanner(scannerID);
-      configureRFID(scannerName);
-      sendConnectStatus(true);
+      boolean scannerConnected = scannerInterface.connectToScanner(scannerID);
+      boolean rfidConnected = configureRFID(scannerName);
+      sendConnectStatus(scannerConnected || rfidConnected);
     });
     thread.start();
   }
 
-  private void configureRFID(String name) {
-    if (rfidInterface == null)
+  private boolean configureRFID(String name) {
+    if (rfidInterface == null) {
       rfidInterface = new RFIDReaderInterface(this);
-    rfidInterface.connect(getReactApplicationContext(), name);
+    }
+    return rfidInterface.connect(getReactApplicationContext(), name);
   }
 
   @ReactMethod
   public void getAllDevices(Promise promise) {
     try {
+      configureDevice();
       WritableArray listDevices = Arguments.createArray();
-      for (DCSScannerInfo scannerInfo : availableScannerList) {
-        listDevices.pushString(scannerInfo.getScannerName());
+      if (availableScannerList != null) {
+        for (DCSScannerInfo scannerInfo : availableScannerList) {
+          listDevices.pushString(scannerInfo.getScannerName());
+        }
       }
       promise.resolve(listDevices);
     } catch (Exception e) {
-      promise.reject("Error", e);
+      promise.reject("GET_DEVICES_ERROR", e);
     }
   }
 
   @ReactMethod
   public void connectToDevice(String deviceName) {
-    if (scannerInterface == null) {
-      scannerInterface = new BarcodeScannerInterface(this);
-      availableScannerList = scannerInterface.getAvailableScanners(getReactApplicationContext());
+    if (scannerInterface == null || availableScannerList == null || availableScannerList.isEmpty()) {
+      configureDevice();
     }
 
-    for (int i = 0; i < availableScannerList.size(); i++) {
-      DCSScannerInfo scanner = availableScannerList.get(i);
-      if (scanner.getScannerName().equals(deviceName)) {
-        configureScanner(scanner.getScannerID(), scanner.getScannerName());
+    if (availableScannerList != null) {
+      for (int i = 0; i < availableScannerList.size(); i++) {
+        DCSScannerInfo scanner = availableScannerList.get(i);
+        if (scanner.getScannerName().equals(deviceName)) {
+          configureScanner(scanner.getScannerID(), scanner.getScannerName());
+          return;
+        }
       }
+    }
+    sendConnectStatus(false);
+  }
+
+  @ReactMethod
+  public void purgeTags() {
+    if (rfidInterface != null) {
+      rfidInterface.purgeTags();
+    }
+  }
+
+  @ReactMethod
+  public void disconnectDevice(Promise promise) {
+    try {
+      if (rfidInterface != null) {
+        rfidInterface.disconnect();
+      }
+      promise.resolve(true);
+    } catch (Exception e) {
+      promise.reject("DISCONNECT_ERROR", e);
+    }
+  }
+
+  @ReactMethod
+  public void isReaderConnected(Promise promise) {
+    try {
+      boolean connected = rfidInterface != null && rfidInterface.isConnected();
+      promise.resolve(connected);
+    } catch (Exception e) {
+      promise.resolve(false);
     }
   }
 
@@ -130,8 +170,21 @@ public class ZebraRfidBarcodeModule extends ReactContextBaseJavaModule implement
     return NAME;
   }
 
+  @Override
+  public void invalidate() {
+    super.invalidate();
+    if (rfidInterface != null) {
+      rfidInterface.onDestroy();
+    }
+    if (scannerInterface != null) {
+      scannerInterface.onDestroy();
+    }
+  }
+
   private void sendEvent(ReactContext reactContext, String eventName, @Nullable WritableMap params) {
-    reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit(eventName, params);
+    if (reactContext != null && reactContext.hasActiveReactInstance()) {
+      reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit(eventName, params);
+    }
   }
 
   @ReactMethod

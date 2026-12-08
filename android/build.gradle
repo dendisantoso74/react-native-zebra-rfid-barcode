@@ -1,3 +1,7 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Properties
+
 buildscript {
   repositories {
     google()
@@ -41,6 +45,140 @@ def supportsNamespace() {
   return (major == 7 && minor >= 3) || major >= 8
 }
 
+// ---------------------------------------------------------------------------
+// Zero-Config Pattern B: License-Safe Local Maven Resolver for Zebra API3_LIB
+// ---------------------------------------------------------------------------
+def zebraGroupId = "com.zebra.rfid"
+def zebraArtifactId = "api3"
+def localMavenDir = new File(projectDir, "maven-repo")
+
+def isZebraAarFile = { File f ->
+  if (f == null || !f.exists() || !f.isFile()) return false
+  def lower = f.name.toLowerCase()
+  return lower.endsWith(".aar") && (lower.contains("api3_lib") || lower.contains("rfidapi3") || lower.contains("zebra"))
+}
+
+def findZebraAarInDir = { File dir ->
+  if (dir == null || !dir.exists() || !dir.isDirectory()) return null
+  def matches = dir.listFiles()?.findAll { isZebraAarFile(it) }?.sort { it.name }?.reverse()
+  return (matches != null && !matches.isEmpty()) ? matches[0] : null
+}
+
+def readLocalProperty = { String key ->
+  def localPropsFile = new File(rootProject.projectDir, "local.properties")
+  if (!localPropsFile.exists()) return null
+  def props = new Properties()
+  localPropsFile.withInputStream { props.load(it) }
+  return props.getProperty(key)
+}
+
+def resolveZebraMavenVersion = {
+  // 1. Check if postinstall / zebra-rfid-setup already generated android/maven-repo
+  def artifactPropsFile = new File(localMavenDir, "artifact.properties")
+  if (artifactPropsFile.exists()) {
+    def props = new Properties()
+    artifactPropsFile.withInputStream { props.load(it) }
+    def existingVer = props.getProperty("version")
+    if (existingVer) {
+      def existingAar = new File(localMavenDir, "com/zebra/rfid/api3/${existingVer}/api3-${existingVer}.aar")
+      if (existingAar.exists()) {
+        return existingVer
+      }
+    }
+  }
+
+  // 2. Otherwise search configured path, app/libs, android/libs, or ~/.zebra-rfid-sdk
+  File sourceAar = null
+  def configuredPath = project.findProperty("ZEBRA_RFID_AAR_PATH") ?: readLocalProperty("ZEBRA_RFID_AAR_PATH") ?: System.getenv("ZEBRA_RFID_AAR_PATH")
+  if (configuredPath) {
+    def candidate = new File(configuredPath.toString())
+    if (!candidate.isAbsolute()) {
+      candidate = new File(rootProject.projectDir, configuredPath.toString())
+    }
+    if (candidate.exists()) {
+      sourceAar = candidate.isDirectory() ? findZebraAarInDir(candidate) : candidate
+    }
+  }
+
+  if (sourceAar == null) {
+    sourceAar = findZebraAarInDir(new File(rootProject.projectDir, "app/libs"))
+  }
+  if (sourceAar == null) {
+    sourceAar = findZebraAarInDir(new File(rootProject.projectDir, "libs"))
+  }
+  if (sourceAar == null) {
+    sourceAar = findZebraAarInDir(new File(System.getProperty("user.home"), ".zebra-rfid-sdk"))
+  }
+  if (sourceAar == null) {
+    sourceAar = findZebraAarInDir(new File(projectDir, "libs"))
+  }
+
+  if (sourceAar == null || !sourceAar.exists()) {
+    throw new GradleException(
+      "[@dendisantoso/react-native-zebra-rfid-barcode] Zebra RFID SDK (API3_LIB-*.aar) was not found.\n" +
+      "For Zebra EULA compliance, the proprietary .aar is not bundled in the public npm package.\n" +
+      "Provide your official API3_LIB-*.aar using ANY of these zero-config options (no Gradle edits needed):\n" +
+      "  1. Copy API3_LIB-*.aar into: ${new File(rootProject.projectDir, 'app/libs').absolutePath}\n" +
+      "  2. Cache once globally on your machine: npx zebra-rfid-setup <path-to-API3_LIB.aar> --save-global\n" +
+      "  3. Set ZEBRA_RFID_AAR_PATH in environment variables, gradle.properties, or android/local.properties"
+    )
+  }
+
+  def baseName = sourceAar.name.replaceFirst(/\.aar$/, "")
+  def matcher = (baseName =~ /(\d+(?:\.\d+){1,4})/)
+  def version = matcher.find() ? matcher.group(1) : "2.0.2.114"
+
+  def artifactDir = new File(localMavenDir, "com/zebra/rfid/api3/${version}")
+  artifactDir.mkdirs()
+  def targetAar = new File(artifactDir, "api3-${version}.aar")
+  def targetPom = new File(artifactDir, "api3-${version}.pom")
+
+  Files.copy(sourceAar.toPath(), targetAar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+  targetPom.setText(
+    """<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd"
+    xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>${zebraGroupId}</groupId>
+  <artifactId>${zebraArtifactId}</artifactId>
+  <version>${version}</version>
+  <packaging>aar</packaging>
+</project>
+""",
+    "UTF-8"
+  )
+  artifactPropsFile.setText("groupId=${zebraGroupId}\nartifactId=${zebraArtifactId}\nversion=${version}\nsource=${sourceAar.name}\n", "UTF-8")
+  logger.lifecycle("[zebra-rfid] Prepared Local Maven artifact ${zebraGroupId}:${zebraArtifactId}:${version} from ${sourceAar.absolutePath}")
+  return version
+}
+
+def zebraSdkVersion = resolveZebraMavenVersion()
+
+// Register the generated Local Maven repository on both this module and all root subprojects (e.g. :app)
+repositories {
+  maven { url uri(localMavenDir) }
+  mavenCentral()
+  google()
+}
+
+rootProject.allprojects { subproj ->
+  subproj.repositories {
+    maven { url uri(localMavenDir) }
+  }
+}
+
+// Detect if consumer :app already explicitly includes API3_LIB in app/build.gradle to prevent Duplicate Class errors
+def doesAppAlreadyImplementAar = {
+  def appLibsHasAar = findZebraAarInDir(new File(rootProject.projectDir, "app/libs")) != null
+  def gradleFile = new File(rootProject.projectDir, "app/build.gradle")
+  def gradleKtsFile = new File(rootProject.projectDir, "app/build.gradle.kts")
+  def rawText = gradleFile.exists() ? gradleFile.getText("UTF-8") : (gradleKtsFile.exists() ? gradleKtsFile.getText("UTF-8") : "")
+  if (!rawText) return false
+  def activeLines = rawText.readLines().findAll { !it.trim().startsWith("//") }.join("\n")
+  return activeLines.contains("API3_LIB") || (appLibsHasAar && activeLines.contains("*.aar"))
+}
+
 android {
   if (supportsNamespace()) {
     namespace "com.zebrarfidbarcode"
@@ -57,7 +195,6 @@ android {
   defaultConfig {
     minSdkVersion getExtOrIntegerDefault("minSdkVersion")
     targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
-
   }
 
   buildTypes {
@@ -76,18 +213,15 @@ android {
   }
 }
 
-repositories {
-  mavenCentral()
-  google()
-}
-
-
 dependencies {
   // For < 0.71, this will be from the local maven repo
   // For > 0.71, this will be replaced by `com.facebook.react:react-android:$version` by react gradle plugin
   //noinspection GradleDynamicVersion
   implementation "com.facebook.react:react-native:+"
 
-  implementation fileTree(dir: './libs', include: ['*.aar', '*.jar'], exclude: [])
+  if (doesAppAlreadyImplementAar()) {
+    compileOnly "${zebraGroupId}:${zebraArtifactId}:${zebraSdkVersion}"
+  } else {
+    api "${zebraGroupId}:${zebraArtifactId}:${zebraSdkVersion}"
+  }
 }
-

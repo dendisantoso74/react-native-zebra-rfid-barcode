@@ -26,7 +26,7 @@ import com.zebra.rfid.api3.TriggerInfo;
 import java.util.ArrayList;
 
 public class RFIDReaderInterface implements RfidEventsListener {
-  private IRFIDReaderListener listener;
+  private final IRFIDReaderListener listener;
 
   private final String TAG = "RFIDReaderIml";
   private Readers readers;
@@ -46,46 +46,56 @@ public class RFIDReaderInterface implements RfidEventsListener {
     }
   }
 
-  public void connect(Context context, String scannerName) {
-    // Init Readers
-    readers = new Readers(context, ENUM_TRANSPORT.ALL);
+  public boolean connect(Context context, String scannerName) {
+    if (readers == null) {
+      readers = new Readers(context, ENUM_TRANSPORT.ALL);
+    }
     try {
       availableRFIDReaderList = readers.GetAvailableRFIDReaderList();
       if (availableRFIDReaderList != null && !availableRFIDReaderList.isEmpty()) {
-        // get first reader from list
         for (ReaderDevice rfid : availableRFIDReaderList) {
           if (rfid.getName().equals(scannerName)) {
+            if (reader != null && reader.isConnected() && readerDevice != null && !scannerName.equals(readerDevice.getName())) {
+              disconnect();
+              readers = new Readers(context, ENUM_TRANSPORT.ALL);
+            }
             readerDevice = rfid;
             reader = readerDevice.getRFIDReader();
             if (!reader.isConnected()) {
               reader.connect();
               configureReader();
             }
+            return reader.isConnected();
           }
         }
       }
     } catch (InvalidUsageException | OperationFailureException e) {
       e.printStackTrace();
     }
+    return isConnected();
+  }
+
+  public boolean isConnected() {
+    try {
+      return reader != null && reader.isConnected();
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   private void configureReader() {
-    if (reader.isConnected()) {
+    if (reader != null && reader.isConnected()) {
       TriggerInfo triggerInfo = new TriggerInfo();
       triggerInfo.StartTrigger.setTriggerType(START_TRIGGER_TYPE.START_TRIGGER_TYPE_IMMEDIATE);
       triggerInfo.StopTrigger.setTriggerType(STOP_TRIGGER_TYPE.STOP_TRIGGER_TYPE_IMMEDIATE);
       try {
-        // receive events from reader
         reader.Events.addEventsListener(this);
-        // HH event
         reader.Events.setHandheldEvent(true);
-        // tag event with tag data
         reader.Events.setTagReadEvent(true);
-        // application will collect tag using getReadTags API
         reader.Events.setAttachTagDataWithReadEvent(false);
-        // set start and stop triggers
         reader.Config.setStartTrigger(triggerInfo.StartTrigger);
         reader.Config.setStopTrigger(triggerInfo.StopTrigger);
+        reader.Actions.purgeTags();
       } catch (InvalidUsageException | OperationFailureException e) {
         e.printStackTrace();
       }
@@ -94,20 +104,27 @@ public class RFIDReaderInterface implements RfidEventsListener {
 
   @Override
   public void eventReadNotify(RfidReadEvents rfidReadEvents) {
-    // Each access belong to a tag.
-    // Therefore, as we are performing an access sequence on 3 Memory Banks, each tag could be reported 3 times
-    // Each tag data represents a memory bank
+    if (reader == null || reader.Actions == null) {
+      return;
+    }
+    // getReadTagsEx reuses an internal TagData[100] buffer and only populates indices 0 .. getLength() - 1
     TagDataArray readTags = reader.Actions.getReadTagsEx(100);
-    if (readTags != null) {
-      ArrayList<String> listTags = new ArrayList<>();
-      for (TagData myTag : readTags.getTags()) {
-        String tagID = myTag.getTagID();
-
-        if (tagID != null) {
-          listTags.add(tagID);
+    if (readTags != null && readTags.getTags() != null && readTags.getLength() > 0) {
+      TagData[] tags = readTags.getTags();
+      int count = Math.min(readTags.getLength(), tags.length);
+      ArrayList<String> listTags = new ArrayList<>(count);
+      for (int i = 0; i < count; i++) {
+        TagData myTag = tags[i];
+        if (myTag != null) {
+          String tagID = myTag.getTagID();
+          if (tagID != null && !tagID.isEmpty()) {
+            listTags.add(tagID);
+          }
         }
       }
-      listener.onRFIDRead(listTags);
+      if (!listTags.isEmpty()) {
+        listener.onRFIDRead(listTags);
+      }
     }
   }
 
@@ -120,7 +137,10 @@ public class RFIDReaderInterface implements RfidEventsListener {
           @Override
           protected Void doInBackground(Void... voids) {
             try {
-              reader.Actions.Inventory.perform();
+              if (reader != null && reader.Actions != null) {
+                reader.Actions.purgeTags();
+                reader.Actions.Inventory.perform();
+              }
             } catch (InvalidUsageException | OperationFailureException e) {
               e.printStackTrace();
             }
@@ -133,7 +153,9 @@ public class RFIDReaderInterface implements RfidEventsListener {
           @Override
           protected Void doInBackground(Void... voids) {
             try {
-              reader.Actions.Inventory.stop();
+              if (reader != null && reader.Actions != null) {
+                reader.Actions.Inventory.stop();
+              }
             } catch (InvalidUsageException | OperationFailureException e) {
               e.printStackTrace();
             }
@@ -144,21 +166,55 @@ public class RFIDReaderInterface implements RfidEventsListener {
     }
   }
 
-  private String getMemBankData(String memoryBankData, ACCESS_OPERATION_STATUS opStatus) {
-    return (opStatus != ACCESS_OPERATION_STATUS.ACCESS_SUCCESS) ?
-      opStatus.toString()
-      :
-      memoryBankData;
-  }
-
-  public void onDestroy() {
+  public void purgeTags() {
     try {
-      reader.Events.removeEventsListener(this);
-      reader.disconnect();
-      reader.Dispose();
-      readers.Dispose();
+      if (reader != null && reader.isConnected() && reader.Actions != null) {
+        reader.Actions.purgeTags();
+      }
     } catch (Exception e) {
       e.printStackTrace();
     }
+  }
+
+  private String getMemBankData(String memoryBankData, ACCESS_OPERATION_STATUS opStatus) {
+    return (opStatus != ACCESS_OPERATION_STATUS.ACCESS_SUCCESS)
+      ? opStatus.toString()
+      : memoryBankData;
+  }
+
+  public void disconnect() {
+    try {
+      if (reader != null) {
+        try {
+          if (reader.Actions != null) {
+            reader.Actions.Inventory.stop();
+            reader.Actions.purgeTags();
+          }
+        } catch (Exception ignored) {
+        }
+        try {
+          if (reader.Events != null) {
+            reader.Events.removeEventsListener(this);
+          }
+        } catch (Exception ignored) {
+        }
+        if (reader.isConnected()) {
+          reader.disconnect();
+        }
+        reader.Dispose();
+        reader = null;
+      }
+      if (readers != null) {
+        readers.Dispose();
+        readers = null;
+      }
+      readerDevice = null;
+    } catch (Exception e) {
+      e.printStackTrace();
+    }
+  }
+
+  public void onDestroy() {
+    disconnect();
   }
 }
